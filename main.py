@@ -1,8 +1,8 @@
-# from model import Model
-# from agent import Agent
+from model import Model
+from agent import Agent
 
-# model = Model("groq/openai/gpt-oss-120b")
-# agent = Agent(model)
+model = Model("groq/openai/gpt-oss-120b")
+agent = Agent(model)
 
-# response = agent.run("Explain binary search.")
-# print(response["content"])
+response = agent.run("List the files in the current directory.")
+print(response)
