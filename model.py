@@ -1,4 +1,5 @@
 import litellm
+from tools import BASH_TOOL
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -9,7 +10,8 @@ class Model:
     def query(self, messages: list[dict]):
         response = litellm.completion(
             model = self.model_name,
-            messages= messages
+            messages= messages,
+            tools=[BASH_TOOL]
         )
 
         return response.choices[0].message.model_dump()
