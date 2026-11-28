@@ -4,7 +4,14 @@ load_dotenv()
 
 class Model: 
     def __init__(self, model_name: str):
-        pass
+        self.model_name = model_name
 
     def query(self, messages: list[dict]):
-        pass
+        response = litellm.completion(
+            model = self.model_name,
+            messages= messages
+        )
+
+        return response.choices[0].message.model_dump()
+
+
