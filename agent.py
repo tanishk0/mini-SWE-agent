@@ -1,6 +1,7 @@
 from model import Model
 import json
 from environment import Environment
+from prompts import SYSTEM_PROMPT
 
 class Agent:
     def __init__(self, model: Model, env: Environment):
@@ -22,10 +23,10 @@ class Agent:
     def run(self, task: str):
         self.messages = []
 
-        self.add_message("system", "You are a helpful coding assistant.")
+        self.add_message("system", SYSTEM_PROMPT)
         self.add_message("user", task)
 
-        while True:
+        for _ in range(15):
             response = self.query()
 
             actions = self.parse_tool_calls(response)
@@ -36,6 +37,9 @@ class Agent:
 
             self.add_tool_results(results)
 
+        raise RuntimeError("Agent reached maximum iteration limit.")
+
+    
     def parse_tool_calls(self, response: dict):
         tool_calls = response.get("tool_calls") or []
         actions = []
@@ -54,9 +58,7 @@ class Agent:
         results = []
         for action in actions:
             command = action["command"]
-
             approval = input(f"Execute '{command}?'(y/N):")
-            result = self.env.execute(command)
             if approval.strip().lower() == "y":
                 result = self.env.execute(command)
 
@@ -71,17 +73,18 @@ class Agent:
                 "tool_call_id" : action["tool_call_id"],
                 "result": result
             })
-
+            print(result["returncode"])
+            print(result["output"][:500])
+            print(result["error"])
         return results
 
     def add_tool_results(self, results: list[dict]):
-        results = []
         for result in results:
             response = {
-                "role" : "tool",
-                "tool_call_id" : result("tool_call_id"),
-                "content" : json.dumps(results["result"])
+                "role": "tool",
+                "tool_call_id": result["tool_call_id"],
+                "content": json.dumps(result["result"])
             }
-            self.messages.append(response)
+
 
         
