@@ -54,8 +54,19 @@ class Agent:
         results = []
         for action in actions:
             command = action["command"]
-            result = self.env.execute(command)
 
+            approval = input(f"Execute '{command}?'(y/N):")
+            result = self.env.execute(command)
+            if approval.strip().lower() == "y":
+                result = self.env.execute(command)
+
+            else:
+                result = {
+                    "output": "",
+                    "error": "Command rejected by user.",
+                    "returncode": -1
+                }
+            
             results.append({
                 "tool_call_id" : action["tool_call_id"],
                 "result": result
