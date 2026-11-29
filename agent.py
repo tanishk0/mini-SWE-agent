@@ -28,13 +28,13 @@ class Agent:
         while True:
             response = self.query()
 
-            # Parse tool calls
+            actions = self.parse_tool_calls(response)
+            if not actions: 
+                return response
 
-            # If no actions, return response
+            results = self.execute_actions(actions)
 
-            # Execute actions
-
-            # Add tool results to history
+            self.add_tool_results(results)
 
     def parse_tool_calls(self, response: dict):
         tool_calls = response.get("tool_calls") or []
