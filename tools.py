@@ -11,7 +11,8 @@ BASH_TOOL = {
                     "description": "The shell command to execute"
                 }
             },
-            "required": ["command"]
+            "required": ["command"],
+            "additionalProperties": False
         }
     }
 }
