@@ -12,6 +12,12 @@ class DockerEnvironment:
             [
                 "docker", "run", "-d", "--rm",
                 "--name", self.container_name,
+                "--memory", "512m",
+                "--cpus", "1",
+                "--pids-limit", "128",
+                "--cap-drop", "ALL",
+                "--security-opt", "no-new-privileges",
+                "--network", "none",
                 "python:3.12-slim", "sleep", "infinity"
             ],
             capture_output=True,
