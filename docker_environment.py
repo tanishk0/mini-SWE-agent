@@ -18,7 +18,7 @@ class DockerEnvironment:
                 "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges",
                 "--network", "none",
-                "python:3.12-slim", "sleep", "infinity"
+                "coding-agent-sandbox", "sleep", "infinity"
             ],
             capture_output=True,
             text=True,
