@@ -1,6 +1,7 @@
 import subprocess
 import uuid
-
+import tempfile
+from pathlib import Path
 
 class DockerEnvironment:
     def __init__(self):
@@ -49,5 +50,23 @@ class DockerEnvironment:
             ["docker", "stop", self.container_id],
             capture_output=True,
             text=True,
+            check=True
+        )
+
+    def provision_repo(self, repo_url: str):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_path = Path(temp_dir) / "repo"
+
+        subprocess.run(
+            ["git", "clone", "--depth", "1", "--", repo_url, str(repo_path)],
+            check=True
+        )
+
+        subprocess.run(
+            [
+                "docker", "cp",
+                str(repo_path),
+                f"{self.container_id}:/workspace/repo"
+            ],
             check=True
         )
