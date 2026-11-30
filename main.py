@@ -13,8 +13,14 @@ try:
     agent = Agent(model, env)
 
     response = agent.run(
-        "Explore the repository and explain what it contains."
+        "Create calculator.py with functions for addition and subtraction."
     )
+    changes = env.get_changes()
+
+    with open("changes.patch", "w", encoding="utf-8") as file:
+        file.write(changes)
+
+    print(changes)
 
     print(response["content"])
 
