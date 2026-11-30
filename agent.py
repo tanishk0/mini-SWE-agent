@@ -2,9 +2,10 @@ from model import Model
 import json
 from environment import Environment
 from prompts import SYSTEM_PROMPT
+from docker_environment import DockerEnvironment
 
 class Agent:
-    def __init__(self, model: Model, env: Environment):
+    def __init__(self, model: Model, env: DockerEnvironment):
         self.model = model
         self.env = env
         self.messages = []

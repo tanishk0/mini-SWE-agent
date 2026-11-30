@@ -31,7 +31,9 @@ class DockerEnvironment:
     def execute(self, command: str):
         result = subprocess.run(
             [
-                "docker", "exec", self.container_id,
+                "docker", "exec",
+                "-w", "/workspace/repo",
+                self.container_id,
                 "bash", "-c", command
             ],
             capture_output=True,
