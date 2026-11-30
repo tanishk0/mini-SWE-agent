@@ -1,5 +1,6 @@
 from model import Model
 import json
+import shlex
 from environment import Environment
 from prompts import SYSTEM_PROMPT
 from docker_environment import DockerEnvironment
@@ -46,29 +47,52 @@ class Agent:
         actions = []
 
         for tool_call in tool_calls:
-            args = json.loads(tool_call["function"]["arguments"])
-
-            actions.append({
-                "command": args["command"],
-                "tool_call_id": tool_call["id"]
-            })
+            action = {"tool_call_id": tool_call["id"]}
+            try:
+                name = tool_call["function"]["name"]
+                args = json.loads(tool_call["function"]["arguments"])
+                if not isinstance(args, dict):
+                    raise ValueError("Tool arguments must be an object.")
+                if name == "bash":
+                    if not isinstance(args.get("command"), str):
+                        raise ValueError("bash requires a command string.")
+                    command = args["command"]
+                elif name == "write_file":
+                    if not all(isinstance(args.get(key), str) for key in ("path", "content")):
+                        raise ValueError("write_file requires path and content strings.")
+                    script = (
+                        "from pathlib import Path; import sys; "
+                        "root = Path.cwd().resolve(); path = (root / sys.argv[1]).resolve(); "
+                        "assert path.is_relative_to(root) and path != root, 'Path must be inside the repository'; "
+                        "path.parent.mkdir(parents=True, exist_ok=True); "
+                        "path.write_text(sys.argv[2], encoding='utf-8')"
+                    )
+                    command = shlex.join(["python", "-c", script, args["path"], args["content"]])
+                else:
+                    raise ValueError(f"Unknown tool: {name}")
+                action["command"] = command
+            except (ValueError, KeyError, TypeError) as exc:
+                action["error"] = f"Invalid tool call: {exc}"
+            actions.append(action)
 
         return actions
 
     def execute_actions(self, actions: list[dict]):
         results = []
         for action in actions:
-            command = action["command"]
-            approval = input(f"Execute '{command}?'(y/N):")
-            if approval.strip().lower() == "y":
-                result = self.env.execute(command)
-
+            if "error" in action:
+                result = {"output": "", "error": action["error"], "returncode": -1}
             else:
-                result = {
-                    "output": "",
-                    "error": "Command rejected by user.",
-                    "returncode": -1
-                }
+                command = action["command"]
+                approval = input(f"Execute '{command}?'(y/N):")
+                if approval.strip().lower() == "y":
+                    result = self.env.execute(command)
+                else:
+                    result = {
+                        "output": "",
+                        "error": "Command rejected by user.",
+                        "returncode": -1
+                    }
             
             results.append({
                 "tool_call_id" : action["tool_call_id"],
@@ -81,11 +105,8 @@ class Agent:
 
     def add_tool_results(self, results: list[dict]):
         for result in results:
-            response = {
+            self.messages.append({
                 "role": "tool",
                 "tool_call_id": result["tool_call_id"],
                 "content": json.dumps(result["result"])
-            }
-
-
-        
+            })
