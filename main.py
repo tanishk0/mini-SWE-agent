@@ -1,11 +1,6 @@
-from model import Model
-from agent import Agent
-from environment import Environment
+from docker_environment import DockerEnvironment
 
-model = Model("groq/openai/gpt-oss-120b")
-env = Environment()
-agent = Agent(model, env)
+env = DockerEnvironment()
 
-response = agent.run("List the Python files in the current directory.")
-
-print(response["content"])
+print(env.container_name)
+print(env.container_id)
