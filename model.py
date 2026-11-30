@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 
 import litellm
@@ -10,12 +11,31 @@ from tools import BASH_TOOL, WRITE_FILE_TOOL
 load_dotenv()
 logger = logging.getLogger(__name__)
 
+# LiteLLM handles the provider APIs; this is only a model-to-key mapping.
+API_KEY_VARS = {
+    "groq": "GROQ_API_KEY",
+    "nvidia_nim": "NVIDIA_NIM_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "zai": "ZAI_API_KEY",
+}
+
 
 class Model:
-    def __init__(self, model_name: str, max_api_attempts=3, request_timeout=60):
+    def __init__(self, model_name: str | None = None, max_api_attempts=3, request_timeout=60):
         if max_api_attempts < 1 or request_timeout <= 0:
             raise ValueError("API attempts and request timeout must be positive.")
-        self.model_name = model_name
+        self.model_name = (model_name if model_name is not None else
+                           os.getenv("MODEL_NAME", "groq/openai/gpt-oss-120b")).strip()
+        provider, separator, name = self.model_name.partition("/")
+        if provider not in API_KEY_VARS or not separator or not name.strip():
+            raise ValueError(
+                "MODEL_NAME must use groq/<model>, nvidia_nim/<model>, "
+                "deepseek/<model>, or zai/<glm-model>."
+            )
+        key_var = API_KEY_VARS[provider]
+        self.api_key = os.getenv(key_var, "").strip()
+        if not self.api_key:
+            raise ValueError(f"Set {key_var} in .env for model {self.model_name}.")
         self.max_api_attempts = max_api_attempts
         self.request_timeout = request_timeout
 
@@ -62,7 +82,7 @@ class Model:
                             self.max_api_attempts, len(request_messages), timeout)
                 try:
                     response = litellm.completion(
-                        model=self.model_name, messages=request_messages,
+                        model=self.model_name, api_key=self.api_key, messages=request_messages,
                         tools=[BASH_TOOL, WRITE_FILE_TOOL], temperature=0,
                         timeout=timeout, num_retries=0,
                     )
