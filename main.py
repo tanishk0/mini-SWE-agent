@@ -17,7 +17,7 @@ def main():
     env = None
     provisioned = False
     try:
-        model = Model("groq/openai/gpt-oss-120b")
+        model = Model()
         env = DockerEnvironment()
         env.provision_repo("https://github.com/octocat/Hello-World.git")
         provisioned = True
