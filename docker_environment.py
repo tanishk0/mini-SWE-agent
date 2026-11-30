@@ -1,0 +1,47 @@
+import subprocess
+import uuid
+
+
+class DockerEnvironment:
+    def __init__(self):
+        self.container_name = f"agent-{uuid.uuid4().hex[:8]}"
+        self.start_container()
+
+    def start_container(self):
+        result = subprocess.run(
+            [
+                "docker", "run", "-d", "--rm",
+                "--name", self.container_name,
+                "python:3.12-slim", "sleep", "infinity"
+            ],
+            capture_output=True,
+            text=True,
+            check=True
+        )
+
+        self.container_id = result.stdout.strip()
+
+    def execute(self, command: str):
+        result = subprocess.run(
+            [
+                "docker", "exec", self.container_id,
+                "bash", "-c", command
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30
+        )
+
+        return {
+            "output": result.stdout,
+            "error": result.stderr,
+            "returncode": result.returncode
+        }
+
+    def cleanup(self):
+        subprocess.run(
+            ["docker", "stop", self.container_id],
+            capture_output=True,
+            text=True,
+            check=True
+        )
