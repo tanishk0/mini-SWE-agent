@@ -59,16 +59,24 @@ class DockerEnvironment:
         with tempfile.TemporaryDirectory() as temp_dir:
             repo_path = Path(temp_dir) / "repo"
 
-        subprocess.run(
-            ["git", "clone", "--depth", "1", "--", repo_url, str(repo_path)],
-            check=True
-        )
+            subprocess.run(
+                ["git", "clone", "--depth", "1", "--", repo_url, str(repo_path)],
+                check=True
+            )
 
-        subprocess.run(
-            [
-                "docker", "cp",
-                str(repo_path),
-                f"{self.container_id}:/workspace/repo"
-            ],
-            check=True
-        )
+            subprocess.run(
+                [
+                    "docker", "cp",
+                    str(repo_path),
+                    f"{self.container_id}:/workspace/repo"
+                ],
+                check=True
+            )
+
+    def get_changes(self):
+            result = self.execute("git add -A && git diff --cached --binary")
+    
+            if result["returncode"] != 0:
+                raise RuntimeError(result["error"])
+    
+            return result["output"]
