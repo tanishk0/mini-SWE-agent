@@ -1,12 +1,23 @@
+import logging
 import subprocess
-import uuid
 import tempfile
+import uuid
 from pathlib import Path
+
+from environment import run_command
+
+logger = logging.getLogger(__name__)
+
 
 class DockerEnvironment:
     def __init__(self):
         self.container_name = f"agent-{uuid.uuid4().hex[:8]}"
-        self.start_container()
+        self.container_id = self.container_name
+        try:
+            self.start_container()
+        except BaseException:
+            self.cleanup()
+            raise
 
     def start_container(self):
         result = subprocess.run(
@@ -23,45 +34,49 @@ class DockerEnvironment:
             ],
             capture_output=True,
             text=True,
-            check=True
+            check=True,
+            timeout=30
         )
 
         self.container_id = result.stdout.strip()
+        logger.info("Started container %s", self.container_name)
 
-    def execute(self, command: str):
-        result = subprocess.run(
+    def execute(self, command: str, timeout=30):
+        # GNU timeout also kills the command inside Docker, not just the local CLI.
+        # Reserve time for the CLI to return before its own timeout expires.
+        inner_timeout = max(0.01, timeout - min(2, timeout / 2))
+        result = run_command(
             [
                 "docker", "exec",
                 "-w", "/workspace/repo",
                 self.container_id,
+                "timeout", "--signal=KILL", f"{inner_timeout}s",
                 "bash", "-c", command
             ],
-            capture_output=True,
-            text=True,
-            timeout=30
+            timeout=timeout
         )
-
-        return {
-            "output": result.stdout,
-            "error": result.stderr,
-            "returncode": result.returncode
-        }
+        if result["returncode"] in (124, 137):
+            result["error"] += "\nCommand timed out or was killed (possibly by the memory limit). Use a shorter command."
+            logger.warning("Container command timed out or was killed: code=%s", result["returncode"])
+        return result
 
     def cleanup(self):
-        subprocess.run(
-            ["docker", "stop", self.container_id],
-            capture_output=True,
-            text=True,
-            check=True
-        )
+        # rm -f also covers containers whose startup was interrupted.
+        result = run_command(["docker", "rm", "-f", self.container_name], timeout=15)
+        if result["returncode"] != 0:
+            logger.error("Container cleanup failed for %s: %s", self.container_name, result["error"])
+        else:
+            logger.info("Removed container %s", self.container_name)
 
     def provision_repo(self, repo_url: str):
+        logger.info("Provisioning repository into %s", self.container_name)
         with tempfile.TemporaryDirectory() as temp_dir:
             repo_path = Path(temp_dir) / "repo"
 
             subprocess.run(
                 ["git", "clone", "--depth", "1", "--", repo_url, str(repo_path)],
-                check=True
+                check=True,
+                timeout=60
             )
 
             subprocess.run(
@@ -70,13 +85,21 @@ class DockerEnvironment:
                     str(repo_path),
                     f"{self.container_id}:/workspace/repo"
                 ],
-                check=True
+                check=True,
+                timeout=30
             )
 
     def get_changes(self):
-            result = self.execute("git add -A && git diff --cached --binary")
-    
-            if result["returncode"] != 0:
-                raise RuntimeError(result["error"])
-    
-            return result["output"]
+        # Export is deliberately not truncated: it is a recovery artifact, not LLM context.
+        result = self.execute("git add -A && git diff --cached --binary --no-ext-diff HEAD")
+        if result["returncode"] != 0:
+            raise RuntimeError(result["error"])
+        return result["output"]
+
+    def save_workspace(self, destination):
+        """Fallback when a patch cannot be generated (for example, broken git metadata)."""
+        result = run_command([
+            "docker", "cp", f"{self.container_id}:/workspace/repo", str(destination)
+        ], timeout=30)
+        if result["returncode"] != 0:
+            raise RuntimeError(result["error"])
