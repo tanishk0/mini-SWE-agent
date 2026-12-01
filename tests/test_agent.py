@@ -19,13 +19,13 @@ import main as entrypoint
 
 
 def bad_request(message="tool_use_failed"):
-    return litellm.BadRequestError(message=message, model="test", llm_provider="groq")
+    return litellm.BadRequestError(message=message, model="test", llm_provider="nvidia_nim")
 
 
 class ModelTests(unittest.TestCase):
     def setUp(self):
         patch("model.os.getenv", side_effect=lambda name, default=None:
-              "test-key" if name == "GROQ_API_KEY" else default).start()
+              "test-key" if name == "NVIDIA_NIM_API_KEY" else default).start()
         self.sleep = patch("tenacity.nap.time.sleep").start()
         self.addCleanup(patch.stopall)
 
@@ -36,7 +36,7 @@ class ModelTests(unittest.TestCase):
         response.choices[0].message.model_dump.return_value = {"content": "done"}
         completion.side_effect = [bad_request(), response]
         messages = [{"role": "user", "content": "Create a calculator"}]
-        self.assertEqual(Model("groq/test").query(messages), {"content": "done"})
+        self.assertEqual(Model("nvidia_nim/test").query(messages), {"content": "done"})
         self.assertEqual(len(messages), 1)
         self.assertIn("valid JSON", completion.call_args.kwargs["messages"][-1]["content"])
 
@@ -44,14 +44,14 @@ class ModelTests(unittest.TestCase):
     def test_retries_are_bounded(self, completion):
         completion.side_effect = bad_request()
         with self.assertRaises(litellm.BadRequestError):
-            Model("groq/test").query([])
+            Model("nvidia_nim/test").query([])
         self.assertEqual(completion.call_count, 3)
 
     @patch("model.litellm.completion")
     def test_unrelated_bad_request_is_not_retried(self, completion):
         completion.side_effect = bad_request("invalid model")
         with self.assertRaises(litellm.BadRequestError):
-            Model("groq/test").query([])
+            Model("nvidia_nim/test").query([])
         self.assertEqual(completion.call_count, 1)
 
     @patch("model.litellm.completion")
@@ -60,106 +60,103 @@ class ModelTests(unittest.TestCase):
         response.choices = [Mock()]
         response.choices[0].message.model_dump.return_value = {"content": "done"}
         completion.side_effect = [
-            litellm.RateLimitError(message="busy", model="test", llm_provider="groq"),
-            litellm.APIConnectionError(message="offline", model="test", llm_provider="groq"),
+            litellm.RateLimitError(message="busy", model="test", llm_provider="nvidia_nim"),
+            litellm.APIConnectionError(message="offline", model="test", llm_provider="nvidia_nim"),
             response,
         ]
-        self.assertEqual(Model("groq/test").query([]), {"content": "done"})
+        self.assertEqual(Model("nvidia_nim/test").query([]), {"content": "done"})
         self.assertEqual([call.args[0] for call in self.sleep.call_args_list], [1, 2])
         self.assertEqual(completion.call_args.kwargs["num_retries"], 0)
 
     @patch("model.litellm.completion")
     def test_mixed_errors_share_one_attempt_budget(self, completion):
         completion.side_effect = [bad_request(),
-            litellm.RateLimitError(message="busy", model="test", llm_provider="groq")]
+            litellm.RateLimitError(message="busy", model="test", llm_provider="nvidia_nim")]
         with self.assertRaises(litellm.RateLimitError):
-            Model("groq/test", max_api_attempts=2).query([])
+            Model("nvidia_nim/test", max_api_attempts=2).query([])
         self.assertEqual(completion.call_count, 2)
 
     @patch("model.litellm.completion")
     def test_deadline_prevents_retry_sleep(self, completion):
         completion.side_effect = bad_request()
         with self.assertRaises(TimeoutError):
-            Model("groq/test").query([], deadline=time.monotonic() + 0.5)
+            Model("nvidia_nim/test").query([], deadline=time.monotonic() + 0.5)
         self.sleep.assert_not_called()
         self.assertLessEqual(completion.call_args.kwargs["timeout"], 0.5)
 
     @patch("model.litellm.completion")
     def test_expired_deadline_makes_no_call(self, completion):
         with self.assertRaises(TimeoutError):
-            Model("groq/test").query([], deadline=time.monotonic() - 1)
+            Model("nvidia_nim/test").query([], deadline=time.monotonic() - 1)
         completion.assert_not_called()
 
     @patch("model.litellm.completion")
     def test_timeout_and_server_failures_are_retryable(self, completion):
         errors = [
-            litellm.Timeout(message="timeout", model="test", llm_provider="groq"),
-            litellm.InternalServerError(message="server", model="test", llm_provider="groq"),
-            litellm.ServiceUnavailableError(message="unavailable", model="test", llm_provider="groq"),
+            litellm.Timeout(message="timeout", model="test", llm_provider="nvidia_nim"),
+            litellm.InternalServerError(message="server", model="test", llm_provider="nvidia_nim"),
+            litellm.ServiceUnavailableError(message="unavailable", model="test", llm_provider="nvidia_nim"),
         ]
         for error in errors:
             with self.subTest(error=type(error).__name__):
                 completion.reset_mock()
                 completion.side_effect = error
                 with self.assertRaises(type(error)):
-                    Model("groq/test", max_api_attempts=2).query([])
+                    Model("nvidia_nim/test", max_api_attempts=2).query([])
                 self.assertEqual(completion.call_count, 2)
 
     @patch("model.litellm.completion")
     def test_calls_retries_and_errors_are_logged(self, completion):
         completion.side_effect = bad_request()
         with self.assertLogs("model", level="INFO") as logs, self.assertRaises(litellm.BadRequestError):
-            Model("groq/test", max_api_attempts=2).query([])
-        self.assertIn("LLM call model=groq/test", "\n".join(logs.output))
+            Model("nvidia_nim/test", max_api_attempts=2).query([])
+        self.assertIn("LLM call model=nvidia_nim/test", "\n".join(logs.output))
         self.assertIn("Retrying LLM call", "\n".join(logs.output))
         self.assertIn("LLM call failed", "\n".join(logs.output))
 
 
 class ModelConfigTests(unittest.TestCase):
     @patch("model.litellm.completion")
-    def test_each_provider_uses_only_its_own_key(self, completion):
+    def test_nvidia_endpoint_key_and_tools_are_passed(self, completion):
         response = Mock()
         response.choices = [Mock()]
         response.choices[0].message.model_dump.return_value = {"content": "done"}
         completion.return_value = response
-        keys = {
-            "GROQ_API_KEY": "groq-test-key",
-            "NVIDIA_NIM_API_KEY": "nvidia-test-key",
-            "DEEPSEEK_API_KEY": "deepseek-test-key",
-            "ZAI_API_KEY": "zai-test-key",
-        }
-        for name, key_var, expected_provider in [
-            ("groq/openai/gpt-oss-120b", "GROQ_API_KEY", "groq"),
-            ("nvidia_nim/z-ai/glm4.7", "NVIDIA_NIM_API_KEY", "nvidia_nim"),
-            ("deepseek/deepseek-chat", "DEEPSEEK_API_KEY", "deepseek"),
-            ("zai/glm-4.7", "ZAI_API_KEY", "zai"),
-        ]:
-            settings = {**keys, "MODEL_NAME": name}
+        for name in ("nvidia_nim/openai/gpt-oss-120b", "nvidia_nim/z-ai/glm4.7"):
+            settings = {"MODEL_NAME": name, "NVIDIA_NIM_API_KEY": "nvidia-test-key",
+                        "GROQ_API_KEY": "unused-key"}
             with self.subTest(model=name), patch("model.os.getenv", side_effect=settings.get):
-                model = Model()
-                self.assertEqual(model.query([]), {"content": "done"})
+                self.assertEqual(Model().query([]), {"content": "done"})
                 kwargs = completion.call_args.kwargs
                 self.assertEqual(kwargs["model"], name)
-                self.assertEqual(kwargs["api_key"], keys[key_var])
-            # Check routing against the installed LiteLLM, without a network call.
-            _, provider, _, _ = litellm.get_llm_provider(model=name, api_key=keys[key_var])
-            self.assertEqual(provider, expected_provider)
+                self.assertEqual(kwargs["api_key"], "nvidia-test-key")
+                self.assertEqual(kwargs["api_base"], "https://integrate.api.nvidia.com/v1")
+                self.assertEqual({tool["function"]["name"] for tool in kwargs["tools"]},
+                                 {"bash", "write_file"})
+            _, provider, _, _ = litellm.get_llm_provider(model=name, api_key="test-key")
+            self.assertEqual(provider, "nvidia_nim")
 
-    def test_default_stays_on_groq(self):
-        with patch("model.os.getenv", side_effect={"GROQ_API_KEY": "test-key"}.get):
-            self.assertEqual(Model().model_name, "groq/openai/gpt-oss-120b")
+    def test_default_uses_nvidia(self):
+        settings = {"NVIDIA_NIM_API_KEY": "test-key"}
+        with patch("model.os.getenv", side_effect=lambda name, default=None: settings.get(name, default)):
+            self.assertEqual(Model().model_name, "nvidia_nim/openai/gpt-oss-120b")
 
     def test_explicit_model_overrides_environment(self):
-        with patch("model.os.getenv", side_effect={"MODEL_NAME": "groq/test", "DEEPSEEK_API_KEY": "test-key"}.get):
-            self.assertEqual(Model("deepseek/deepseek-chat").model_name, "deepseek/deepseek-chat")
+        settings = {"MODEL_NAME": "nvidia_nim/test", "NVIDIA_NIM_API_KEY": "test-key"}
+        with patch("model.os.getenv", side_effect=settings.get):
+            self.assertEqual(Model("nvidia_nim/z-ai/glm4.7").model_name, "nvidia_nim/z-ai/glm4.7")
 
-    def test_missing_selected_key_does_not_fall_back_to_groq(self):
-        with patch("model.os.getenv", side_effect={"MODEL_NAME": "zai/glm-4.7", "GROQ_API_KEY": "other-key"}.get):
-            with self.assertRaisesRegex(ValueError, "Set ZAI_API_KEY"):
-                Model()
+    def test_missing_or_blank_nvidia_key_does_not_use_other_provider_keys(self):
+        for key in ("", "   "):
+            settings = {"MODEL_NAME": "nvidia_nim/openai/gpt-oss-120b",
+                        "GROQ_API_KEY": "other-key", "NVIDIA_NIM_API_KEY": key}
+            with self.subTest(key=key), patch("model.os.getenv", side_effect=settings.get):
+                with self.assertRaisesRegex(ValueError, "Set NVIDIA_NIM_API_KEY"):
+                    Model()
 
     def test_unsupported_or_empty_models_are_rejected(self):
-        for name in ("", "openai/other", "groq/", "deepseek-chat"):
+        for name in ("", "openai/other", "groq/test", "deepseek/deepseek-chat",
+                     "zai/glm-4.7", "nvidia_nim/", "nvidia_nim/   ", "gpt-oss-120b"):
             with self.subTest(model=name), self.assertRaisesRegex(ValueError, "MODEL_NAME"):
                 Model(name)
 
@@ -363,10 +360,11 @@ class EnvironmentTests(unittest.TestCase):
 
 
 class LifecycleTests(unittest.TestCase):
+    @patch("main.Model")
     @patch("main.logging.basicConfig")
     @patch("main.logging.FileHandler")
     @patch("main.DockerEnvironment")
-    def test_provisioning_failure_still_cleans_up(self, docker, handler, config):
+    def test_provisioning_failure_still_cleans_up(self, docker, handler, config, model):
         docker.return_value.provision_repo.side_effect = RuntimeError("clone failed")
         with self.assertRaisesRegex(RuntimeError, "clone failed"):
             entrypoint.main()

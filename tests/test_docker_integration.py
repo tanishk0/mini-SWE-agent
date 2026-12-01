@@ -15,7 +15,7 @@ from tests.test_agent import bad_request, tool_response
 @unittest.skipUnless(os.environ.get("RUN_DOCKER_TESTS") == "1", "requires local Docker sandbox image")
 class DockerIntegrationTests(unittest.TestCase):
     @patch("model.os.getenv", side_effect=lambda name, default=None:
-           "test-key" if name == "GROQ_API_KEY" else default)
+           "test-key" if name == "NVIDIA_NIM_API_KEY" else default)
     def test_loop_timeout_patch_recovery_and_cleanup(self, getenv):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory) / "source"
@@ -54,7 +54,7 @@ class DockerIntegrationTests(unittest.TestCase):
                     response.choices = [Mock()]
                     response.choices[0].message.model_dump.return_value = next(messages)
                     return response
-                agent = Agent(Model("groq/test"), env, command_timeout=2, max_runtime=30)
+                agent = Agent(Model("nvidia_nim/test"), env, command_timeout=2, max_runtime=30)
                 with patch("model.litellm.completion", side_effect=completion), \
                      patch("builtins.input", return_value="y"), \
                      patch("tenacity.nap.time.sleep"):

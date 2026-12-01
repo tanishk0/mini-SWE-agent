@@ -11,13 +11,8 @@ from tools import BASH_TOOL, WRITE_FILE_TOOL
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-# LiteLLM handles the provider APIs; this is only a model-to-key mapping.
-API_KEY_VARS = {
-    "groq": "GROQ_API_KEY",
-    "nvidia_nim": "NVIDIA_NIM_API_KEY",
-    "deepseek": "DEEPSEEK_API_KEY",
-    "zai": "ZAI_API_KEY",
-}
+DEFAULT_MODEL = "nvidia_nim/openai/gpt-oss-120b"
+NVIDIA_API_BASE = "https://integrate.api.nvidia.com/v1"
 
 
 class Model:
@@ -25,17 +20,18 @@ class Model:
         if max_api_attempts < 1 or request_timeout <= 0:
             raise ValueError("API attempts and request timeout must be positive.")
         self.model_name = (model_name if model_name is not None else
-                           os.getenv("MODEL_NAME", "groq/openai/gpt-oss-120b")).strip()
+                           os.getenv("MODEL_NAME", DEFAULT_MODEL)).strip()
         provider, separator, name = self.model_name.partition("/")
-        if provider not in API_KEY_VARS or not separator or not name.strip():
+        if provider != "nvidia_nim" or not separator or not name.strip():
             raise ValueError(
-                "MODEL_NAME must use groq/<model>, nvidia_nim/<model>, "
-                "deepseek/<model>, or zai/<glm-model>."
+                "MODEL_NAME must use nvidia_nim/<model-id> from build.nvidia.com "
+                "(for example, nvidia_nim/openai/gpt-oss-120b)."
             )
-        key_var = API_KEY_VARS[provider]
-        self.api_key = os.getenv(key_var, "").strip()
+        self.api_key = os.getenv("NVIDIA_NIM_API_KEY", "").strip()
         if not self.api_key:
-            raise ValueError(f"Set {key_var} in .env for model {self.model_name}.")
+            raise ValueError(
+                "Set NVIDIA_NIM_API_KEY in .env to your API key from build.nvidia.com."
+            )
         self.max_api_attempts = max_api_attempts
         self.request_timeout = request_timeout
 
@@ -82,7 +78,8 @@ class Model:
                             self.max_api_attempts, len(request_messages), timeout)
                 try:
                     response = litellm.completion(
-                        model=self.model_name, api_key=self.api_key, messages=request_messages,
+                        model=self.model_name, api_key=self.api_key,
+                        api_base=NVIDIA_API_BASE, messages=request_messages,
                         tools=[BASH_TOOL, WRITE_FILE_TOOL], temperature=0,
                         timeout=timeout, num_retries=0,
                     )
