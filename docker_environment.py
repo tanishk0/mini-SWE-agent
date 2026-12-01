@@ -10,7 +10,8 @@ logger = logging.getLogger(__name__)
 
 
 class DockerEnvironment:
-    def __init__(self):
+    def __init__(self, workspace=None):
+        self.workspace = Path(workspace).resolve() if workspace is not None else None
         self.container_name = f"agent-{uuid.uuid4().hex[:8]}"
         self.container_id = self.container_name
         try:
@@ -20,6 +21,9 @@ class DockerEnvironment:
             raise
 
     def start_container(self):
+        mount = []
+        if self.workspace is not None:
+            mount = ["--mount", f"type=bind,source={self.workspace},target=/workspace/repo"]
         result = subprocess.run(
             [
                 "docker", "run", "-d", "--rm",
@@ -30,6 +34,7 @@ class DockerEnvironment:
                 "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges",
                 "--network", "none",
+                *mount,
                 "coding-agent-sandbox", "sleep", "infinity"
             ],
             capture_output=True,
@@ -48,6 +53,10 @@ class DockerEnvironment:
         result = run_command(
             [
                 "docker", "exec",
+                "-e", "PYTHONDONTWRITEBYTECODE=1",
+                "-e", "GIT_CONFIG_COUNT=1",
+                "-e", "GIT_CONFIG_KEY_0=safe.directory",
+                "-e", "GIT_CONFIG_VALUE_0=/workspace/repo",
                 "-w", "/workspace/repo",
                 self.container_id,
                 "timeout", "--signal=KILL", f"{inner_timeout}s",
@@ -91,7 +100,15 @@ class DockerEnvironment:
 
     def get_changes(self):
         # Export is deliberately not truncated: it is a recovery artifact, not LLM context.
-        result = self.execute("git add -A && git diff --cached --binary --no-ext-diff HEAD")
+        # Use a temporary index so exporting never stages files in the user's repo.
+        result = self.execute(
+            'export GIT_INDEX_FILE=$(mktemp); rm -f "$GIT_INDEX_FILE"; '
+            'trap \'rm -f "$GIT_INDEX_FILE"\' EXIT; '
+            'if git rev-parse --verify HEAD >/dev/null 2>&1; then '
+            'git read-tree HEAD || exit; fi; '
+            'git -c core.autocrlf=false add -A && '
+            'git diff --cached --binary --no-ext-diff --no-textconv'
+        )
         if result["returncode"] != 0:
             raise RuntimeError(result["error"])
         return result["output"]

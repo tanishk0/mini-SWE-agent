@@ -16,6 +16,10 @@ Inspect their execution results.
 If you cannot complete the task, explain why.
 
 - Use standard Linux shell commands.
+- The working directory is /workspace/repo, mounted from the user's real repository.
+- Read repository instructions (such as AGENTS.md) before making changes.
+- Do not commit, push, or change branches unless the user explicitly requests it.
+- Network access is disabled. Use installed dependencies and report missing tools.
 - Do not use apply_patch; it is not available.
 - Prefer write_file with path and content to create and modify files.
 - Tool arguments must be valid JSON matching the declared schema.

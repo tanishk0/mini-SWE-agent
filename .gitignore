@@ -3,4 +3,6 @@
 /.venv
 __pycache__/
 agent.log
+/changes.patch
 agent-recovery-*/
+workspaces/

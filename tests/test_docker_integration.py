@@ -14,6 +14,34 @@ from tests.test_agent import bad_request, tool_response
 
 @unittest.skipUnless(os.environ.get("RUN_DOCKER_TESTS") == "1", "requires local Docker sandbox image")
 class DockerIntegrationTests(unittest.TestCase):
+    def test_mounted_edits_persist_and_export_preserves_user_index(self):
+        for committed in (True, False):
+            with self.subTest(committed=committed), tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+                repo = Path(directory).resolve()
+                def git(*args):
+                    return subprocess.run(["git", "-C", str(repo), *args], check=True,
+                                          capture_output=True, timeout=15).stdout
+                git("init")
+                (repo / "existing.txt").write_text("original\n", encoding="utf-8")
+                git("add", "existing.txt")
+                if committed:
+                    git("-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                        "commit", "-m", "initial")
+                (repo / "existing.txt").write_text("local edit\n", encoding="utf-8")
+                index_before = (repo / ".git" / "index").read_bytes()
+                env = DockerEnvironment(workspace=repo)
+                try:
+                    result = env.execute("printf 'real code\\n' > generated.py")
+                    self.assertEqual(result["returncode"], 0, result["error"])
+                    self.assertEqual((repo / "generated.py").read_text(), "real code\n")
+                    patch_text = env.get_changes()
+                    self.assertIn("generated.py", patch_text)
+                    self.assertIn("+local edit", patch_text)
+                    self.assertEqual((repo / ".git" / "index").read_bytes(), index_before)
+                finally:
+                    env.cleanup()
+                self.assertTrue((repo / "generated.py").exists())
+
     @patch("model.os.getenv", side_effect=lambda name, default=None:
            "test-key" if name == "NVIDIA_NIM_API_KEY" else default)
     def test_loop_timeout_patch_recovery_and_cleanup(self, getenv):

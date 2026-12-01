@@ -1,5 +1,6 @@
 """Unit tests for the agent, model, environments, and cleanup lifecycle."""
 import json
+import argparse
 import shlex
 import subprocess
 import sys
@@ -360,16 +361,22 @@ class EnvironmentTests(unittest.TestCase):
 
 
 class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        patch("main.parse_args", return_value=argparse.Namespace(
+            repo=".", workspace=None, task="Implement a feature", max_iterations=30,
+            max_runtime=900)).start()
+        patch("main.prepare_workspace", return_value=Path.cwd()).start()
+        self.addCleanup(patch.stopall)
+
+    @patch("main.prepare_workspace", side_effect=RuntimeError("clone failed"))
     @patch("main.Model")
     @patch("main.logging.basicConfig")
     @patch("main.logging.FileHandler")
     @patch("main.DockerEnvironment")
-    def test_provisioning_failure_still_cleans_up(self, docker, handler, config, model):
-        docker.return_value.provision_repo.side_effect = RuntimeError("clone failed")
+    def test_workspace_failure_does_not_start_container(self, docker, handler, config, model, prepare):
         with self.assertRaisesRegex(RuntimeError, "clone failed"):
             entrypoint.main()
-        docker.return_value.cleanup.assert_called_once()
-        docker.return_value.get_changes.assert_not_called()
+        docker.assert_not_called()
 
     def test_recovery_and_cleanup_failures_preserve_original_error(self):
         env = Mock()
@@ -425,6 +432,7 @@ class LifecycleTests(unittest.TestCase):
                 self.assertIs(raised.exception, failure)
             else:
                 entrypoint.main()
+                agent.run.assert_called_once_with("Implement a feature")
             if not patch_fails:
                 write.assert_called_once_with("complete patch", encoding="utf-8")
         self.assertEqual(events, ["export", "copy", "cleanup"] if patch_fails else ["export", "cleanup"])
